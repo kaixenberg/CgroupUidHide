@@ -23,21 +23,18 @@ A small watcher, started at boot and right after install:
 1. For each package in `/data/adb/cgroupuidhide/targets.txt` and each user it
    is installed for, lists the packages that the target's own UID can see.
    That list already reflects HMA or any other hiding.
-2. Every `uid_N` folder in that user's app range whose UID has no visible
-   package gets a SuSFS `sus_path_loop` entry. SuSFS then hides it from app
-   processes when zygote spawns them.
-3. Runs again when the set of `uid_N` folders changes (checked every 5 s), and
-   in full every 2 minutes.
+2. Adds a SuSFS `sus_path_loop` entry for `uid_N` of every package the target
+   can't see, even if that app hasn't run yet, plus every existing folder
+   with no package (apps uninstalled since boot). SuSFS re-applies these
+   entries by path whenever zygote starts an app, so a folder created later
+   is hidden before the target can look.
+3. Then sleeps until something changes: the installed package list
+   (`/data/system/packages.list`), Hide My Applist's `config.json`,
+   `targets.txt`, or the module being disabled. A full check also runs every
+   10 minutes of awake time as a backstop. It never wakes the phone.
 
 Root-granted apps still see the folders. SuSFS only hides paths from
 processes whose mounts it has undone.
-
-## Requirements
-
-- KernelSU (or a fork) with SuSFS, and `ksu_susfs` at `/data/adb/ksu/bin`
-- `CONFIG_KSU_SUSFS_SUS_PATH` in the kernel, and a `ksu_susfs` with
-  `add_sus_path_loop`. The installer checks both and stops if either is
-  missing.
 
 ## Status and WebUI
 
@@ -57,7 +54,7 @@ Open the module's WebUI in the KernelSU manager to:
 The WebUI edits `/data/adb/cgroupuidhide/targets.txt`, which holds one package
 per line, and you can also edit it by hand. The
 default lists Paytm (`net.one97.paytm`) and BHIM (`in.org.npci.upiapp`).
-The watcher applies changes within 5 s, and module updates keep your copy.
+The watcher applies changes within a few seconds, and module updates keep your copy.
 
 Log: `/data/adb/cgroupuidhide/log`. UIDs hidden this boot:
 `/data/adb/cgroupuidhide/hidden`.
@@ -67,8 +64,10 @@ Log: `/data/adb/cgroupuidhide/log`. UIDs hidden this boot:
 - SuSFS can't remove entries. An app you unhide stays hidden until reboot,
   and disabling or removing the module stops new entries but keeps the
   existing ones until reboot.
-- An app's folder that appears just before a target launches can be visible
-  for up to 5 s.
+- Changes from hiding tools other than Hide My Applist are picked up by the
+  10-minute backstop, or right away with **Check now** in the WebUI.
+- The entries hide the folders from every non-root app, not only the watched
+  ones. Apps don't normally read them; system services aren't affected.
 
 ## License
 

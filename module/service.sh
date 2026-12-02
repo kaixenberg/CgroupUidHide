@@ -4,25 +4,33 @@
 # Android keeps a uid_N cgroup folder for every app that has run since boot,
 # including apps hidden from the target (Hide My Applist etc.) and apps
 # uninstalled since boot. A target that walks uid_10000..uid_19999 and finds a
-# folder whose UID has no visible package knows something is hidden. For each
-# target, this lists the packages the target's own UID can see and adds a SuSFS
-# sus_path_loop entry for every uid_N folder with no visible package.
+# folder whose UID has no visible package knows something is hidden.
 #
-# Runs as one daemon: at boot from service.sh, and right away from customize.sh.
-# It also writes its state into the module description and $CONF/status.
+# For each target, this lists the packages the target's own UID can see. It
+# adds a SuSFS sus_path_loop entry for the UID of every package the target
+# can't see, whether or not its folder exists yet, and for every existing
+# folder with no visible package (apps uninstalled since boot). sus_path_loop
+# entries are re-applied by path each time zygote starts an app, so a folder
+# created later is hidden from the next app that starts, with no polling.
+#
+# The watcher sleeps until something changes: the installed package list,
+# Hide My Applist's config, targets.txt, a `rescan` request, or the module
+# being disabled. A full check also runs every 10 minutes as a backstop.
+# It writes its state into the module description and $CONF/status.
 
 ID=cgroupuidhide
 CONF=/data/adb/$ID
 SUSFS=/data/adb/ksu/bin/ksu_susfs
 CG=/sys/fs/cgroup/apps
-FULL_EVERY=120   # seconds between full checks
-POLL=5           # seconds between checks for new uid_N folders or target changes
+BACKSTOP=600     # seconds between checks when nothing happens
+SETTLE=3         # seconds to wait for a burst of events to finish
 DESC="Hides /sys/fs/cgroup/apps/uid_N folders of apps that the watched apps can't see, so a hidden app's UID can't be found through its cgroup folder. Needs SuSFS."
 
 mkdir -p "$CONF"
 BOOT=$(cat /proc/sys/kernel/random/boot_id)
 LOG=$CONF/log
 HIDDEN=$CONF/hidden   # first line is the boot id, then one UID per line
+FIFO=$CONF/.events.$$
 
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
@@ -59,6 +67,7 @@ done
 if read -r b pid 2>/dev/null < "$CONF/pid" && [ "$b" = "$BOOT" ] &&
    grep -q "$ID" "/proc/$pid/cmdline" 2>/dev/null; then
     kill "$pid" 2>/dev/null
+    sleep 1
 fi
 echo "$BOOT $$" > "$CONF/pid"
 
@@ -101,32 +110,37 @@ while :; do
     [ "$logged" = "$rc" ] || { log "$msg; checking again every 30 s"; logged=$rc; }
     sleep 30
 done
-log "watcher started (pid $$)"
 
 targets() {
     sed -e 's/#.*//' -e 's/[[:space:]]//g' "$CONF/targets.txt" 2>/dev/null | grep -v '^$'
 }
 
-# UIDs (one per line) that some target can't see, in the target's own user range.
-# Also sets WATCHED to the number of installed (target, user) pairs.
+uids_of() {   # package list on stdin -> sorted unique UIDs
+    sed -n 's/.* uid://p' | tr ',' '\n' | sort -u
+}
+
+# UIDs (one per line) that some target can't see, in the target's own user
+# range: every package UID plus every existing uid_N folder, minus what the
+# target sees. Also records watched targets in $CONF/.watched.
 invisible() {
+    ls "$CG" | sed -n 's/^uid_\([0-9]*\)$/\1/p' > "$CONF/.folders"
     for user in $(ls /data/user 2>/dev/null); do
         case "$user" in *[!0-9]*) continue ;; esac
+        cmd package list packages -U --user "$user" 2>/dev/null > "$CONF/.all"
         for pkg in $(targets); do
-            uid=$(cmd package list packages -U --user "$user" "$pkg" 2>/dev/null |
-                  grep -m 1 "^package:$pkg uid:" | sed 's/.* uid://; s/,.*//')
+            uid=$(grep -m 1 "^package:$pkg uid:" "$CONF/.all" | sed 's/.* uid://; s/,.*//')
             [ -n "$uid" ] || continue
             echo "$pkg" >> "$CONF/.watched"
             lo=$((user * 100000 + 10000)); hi=$((user * 100000 + 19999))
             "$bb" setuidgid "$uid" cmd package list packages -U --user "$user" 2>/dev/null |
-                sed -n 's/.* uid://p' | tr ',' '\n' | sort -u > "$CONF/.visible"
+                uids_of > "$CONF/.visible"
             [ -s "$CONF/.visible" ] || continue   # don't hide everything if the call failed
-            ls "$CG" | sed -n 's/^uid_\([0-9]*\)$/\1/p' |
+            { uids_of < "$CONF/.all"; cat "$CONF/.folders"; } |
                 awk -v lo="$lo" -v hi="$hi" '$1 >= lo && $1 <= hi' | sort -u |
                 comm -23 - "$CONF/.visible"
         done
     done | sort -u
-    rm -f "$CONF/.visible"
+    rm -f "$CONF/.visible" "$CONF/.all" "$CONF/.folders"
 }
 
 check() {
@@ -145,31 +159,73 @@ check() {
     total=$(($(wc -l < "$HIDDEN") - 1))
     apps=$(sort -u "$CONF/.watched" | wc -l)
     rm -f "$CONF/.watched"
-    [ "$n" -gt 0 ] && log "hid $n new uid folders ($total this boot)"
+    [ "$n" -gt 0 ] && log "hid $n more UIDs ($total this boot)"
     if [ "$failed" -gt 0 ]; then
-        status error "SuSFS refused $failed folders · $total hidden"
+        status error "SuSFS refused $failed UIDs · $total hidden"
     elif [ "$apps" -eq 0 ]; then
-        status waiting "None of the target apps are installed · $total folders hidden"
+        status waiting "None of the target apps are installed · $total UIDs hidden"
     else
-        status active "Watching $apps app(s) · $total folders hidden"
+        status active "Watching $apps app(s) · $total UIDs hidden"
     fi
 }
 
-last=""
-since=$FULL_EVERY
+stopped() {
+    [ -e /data/adb/modules/$ID/disable ] || [ -e /data/adb/modules/$ID/remove ]
+}
+
+# Event source: busybox inotifyd, one line per event ("<events> <dir> <name>").
+# /data/system: packages.list is rewritten on every install, update and removal.
+# Hide My Applist's folder: its config changes. $CONF: targets.txt or rescan.
+# The module folder: disable or remove flags.
+INO=""
+start_inotifyd() {
+    [ -n "$INO" ] && kill "$INO" 2>/dev/null
+    set -- /data/system:wy "$CONF:wyn"
+    # inotifyd gives up if any folder is missing, so only pass ones that exist.
+    [ -d "/data/adb/modules/$ID" ] && set -- "$@" "/data/adb/modules/$ID:n"
+    for d in /data/misc/hide_my_applist_*; do
+        [ -d "$d" ] && set -- "$@" "$d:wy"
+    done
+    "$bb" inotifyd - "$@" > "$FIFO" 2>/dev/null &
+    INO=$!
+}
+relevant() {   # $1 = dir, $2 = name
+    case "$1:$2" in
+        /data/system:packages.list|*/hide_my_applist_*:config.json) return 0 ;;
+        "$CONF":targets.txt|"$CONF":rescan) return 0 ;;
+        /data/adb/modules/$ID:disable|/data/adb/modules/$ID:remove) return 0 ;;
+    esac
+    return 1
+}
+cleanup() {
+    [ -n "$INO" ] && kill "$INO" 2>/dev/null
+    rm -f "$FIFO"
+}
+trap 'cleanup; exit 0' TERM INT HUP
+trap cleanup EXIT
+
+rm -f "$FIFO"; mkfifo "$FIFO"
+exec 3<> "$FIFO"   # held open read-write so inotifyd never blocks on a missing reader
+start_inotifyd
+log "watcher started (pid $$, event-driven)"
+
 while :; do
-    if [ -e /data/adb/modules/$ID/disable ] || [ -e /data/adb/modules/$ID/remove ]; then
+    if stopped; then
         log "module disabled or removed, exiting"
-        status stopped "Stopped until reboot · hidden folders stay hidden until then"
+        status stopped "Stopped until reboot · hidden UIDs stay hidden until then"
         exit 0
     fi
-    now=$({ ls "$CG"; cat "$CONF/targets.txt" 2>/dev/null; ls "$CONF/rescan" 2>/dev/null; } | cksum)
-    if [ "$now" != "$last" ] || [ "$since" -ge "$FULL_EVERY" ]; then
-        rm -f "$CONF/rescan"
-        check
-        last=$({ ls "$CG"; cat "$CONF/targets.txt" 2>/dev/null; } | cksum)
-        since=0
-    fi
-    sleep "$POLL"
-    since=$((since + POLL))
+    rm -f "$CONF/rescan"
+    check
+    kill -0 "$INO" 2>/dev/null || { log "inotifyd exited, restarting it"; start_inotifyd; }
+
+    # Sleep until a relevant event or the backstop timeout. After one, wait for
+    # the burst to settle so an install or a config save is handled once.
+    deadline=$((SECONDS + BACKSTOP))
+    while left=$((deadline - SECONDS)); [ "$left" -gt 0 ] &&
+          read -t "$left" -r ev dir name <&3; do
+        relevant "$dir" "$name" || continue
+        while read -t "$SETTLE" -r ev dir name <&3; do :; done
+        break
+    done
 done

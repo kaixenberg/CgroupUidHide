@@ -135,7 +135,7 @@ pre { margin: 0; font: 11.5px/1.5 "Roboto Mono", monospace; white-space: pre-wra
   <h2>Watcher</h2>
   <div class="facts">
     <div><div class="k">Process</div><div class="v" id="f-proc">–</div></div>
-    <div><div class="k">Folders hidden this boot</div><div class="v" id="f-hidden">–</div></div>
+    <div><div class="k">UIDs hidden this boot</div><div class="v" id="f-hidden">–</div></div>
     <div><div class="k">SuSFS</div><div class="v" id="f-susfs">–</div></div>
     <div><div class="k">Last check</div><div class="v" id="f-time">–</div></div>
   </div>
@@ -291,7 +291,7 @@ async function saveTargets(list, msg) {
   const r = await exec(`mkdir -p ${CONF} && printf '%s\\n' ${body} > ${CONF}/targets.txt.tmp && mv -f ${CONF}/targets.txt.tmp ${CONF}/targets.txt`);
   if (r.errno) { snack(`Couldn’t save: ${r.stderr || r.errno}`); return; }
   targets = list; renderTargets(); snack(msg);
-  setTimeout(load, 7000); // the watcher picks the change up within 5 s
+  setTimeout(load, 7000); // the watcher picks the change up within a few seconds
 }
 
 $('targets').addEventListener('click', (e) => {

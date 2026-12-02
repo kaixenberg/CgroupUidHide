@@ -1,5 +1,17 @@
 # Changelog
 
+## v3
+
+- Event-driven watcher: no more polling every 5 s. It sleeps until the
+  installed package list, Hide My Applist's config, the watched apps or the
+  module state change (busybox `inotifyd`), with a full check every 10 minutes
+  as a backstop.
+- Hides by UID up front: every package a watched app can't see gets its entry
+  before its cgroup folder exists. SuSFS re-applies `sus_path_loop` entries
+  by path each time zygote starts an app, so a hidden app started later is
+  covered with no delay. Tested on HyperOS: a hidden app started 3 s before
+  Paytm stayed hidden, while one without an entry made Paytm close.
+
 ## v2
 
 - Install stops with a clear message unless SuSFS is usable: `ksu_susfs`
