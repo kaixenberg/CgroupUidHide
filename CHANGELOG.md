@@ -1,10 +1,15 @@
 # Changelog
 
+## v3.2
+
+- Fix: v3 and v3.1 found none of the watched apps. `cmd` hands its stdout to
+  system_server, which SELinux doesn't allow to write to a file under
+  `/data/adb`, so the package list came back empty. It's now piped.
+
 ## v3.1
 
-- Fix: v3 found none of the watched apps when started from the installer,
-  because `cmd` returns nothing when its stdin is the event FIFO. The check
-  and every `cmd` call now read from `/dev/null`.
+- `cmd`, the checks and `inotifyd` read stdin from `/dev/null`. (This didn't
+  fix the empty package list; see v3.2.)
 
 ## v3
 

@@ -126,7 +126,9 @@ invisible() {
     ls "$CG" | sed -n 's/^uid_\([0-9]*\)$/\1/p' > "$CONF/.folders"
     for user in $(ls /data/user 2>/dev/null); do
         case "$user" in *[!0-9]*) continue ;; esac
-        cmd package list packages -U --user "$user" < /dev/null 2>/dev/null > "$CONF/.all"
+        # Always pipe cmd: it passes its stdout to system_server, which SELinux
+        # won't let write to a file under /data/adb.
+        cmd package list packages -U --user "$user" < /dev/null 2>/dev/null | cat > "$CONF/.all"
         for pkg in $(targets); do
             uid=$(grep -m 1 "^package:$pkg uid:" "$CONF/.all" | sed 's/.* uid://; s/,.*//')
             [ -n "$uid" ] || continue

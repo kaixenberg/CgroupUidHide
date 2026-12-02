@@ -1,6 +1,6 @@
 {
-  "version": "v3.1",
-  "versionCode": 4,
-  "zipUrl": "https://github.com/kaixenberg/CgroupUidHide/releases/download/v3.1/CgroupUidHide-v3.1.zip",
+  "version": "v3.2",
+  "versionCode": 5,
+  "zipUrl": "https://github.com/kaixenberg/CgroupUidHide/releases/download/v3.2/CgroupUidHide-v3.2.zip",
   "changelog": "https://raw.githubusercontent.com/kaixenberg/CgroupUidHide/main/CHANGELOG.md"
 }
