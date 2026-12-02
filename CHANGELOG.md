@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.1
+
+- Fix: v3 found none of the watched apps when started from the installer,
+  because `cmd` returns nothing when its stdin is the event FIFO. The check
+  and every `cmd` call now read from `/dev/null`.
+
 ## v3
 
 - Event-driven watcher: no more polling every 5 s. It sleeps until the

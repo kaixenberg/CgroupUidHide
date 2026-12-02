@@ -126,13 +126,13 @@ invisible() {
     ls "$CG" | sed -n 's/^uid_\([0-9]*\)$/\1/p' > "$CONF/.folders"
     for user in $(ls /data/user 2>/dev/null); do
         case "$user" in *[!0-9]*) continue ;; esac
-        cmd package list packages -U --user "$user" 2>/dev/null > "$CONF/.all"
+        cmd package list packages -U --user "$user" < /dev/null 2>/dev/null > "$CONF/.all"
         for pkg in $(targets); do
             uid=$(grep -m 1 "^package:$pkg uid:" "$CONF/.all" | sed 's/.* uid://; s/,.*//')
             [ -n "$uid" ] || continue
             echo "$pkg" >> "$CONF/.watched"
             lo=$((user * 100000 + 10000)); hi=$((user * 100000 + 19999))
-            "$bb" setuidgid "$uid" cmd package list packages -U --user "$user" 2>/dev/null |
+            "$bb" setuidgid "$uid" cmd package list packages -U --user "$user" < /dev/null 2>/dev/null |
                 uids_of > "$CONF/.visible"
             [ -s "$CONF/.visible" ] || continue   # don't hide everything if the call failed
             { uids_of < "$CONF/.all"; cat "$CONF/.folders"; } |
@@ -186,7 +186,7 @@ start_inotifyd() {
     for d in /data/misc/hide_my_applist_*; do
         [ -d "$d" ] && set -- "$@" "$d:wy"
     done
-    "$bb" inotifyd - "$@" > "$FIFO" 2>/dev/null &
+    "$bb" inotifyd - "$@" < /dev/null > "$FIFO" 2>/dev/null &
     INO=$!
 }
 relevant() {   # $1 = dir, $2 = name
@@ -216,7 +216,8 @@ while :; do
         exit 0
     fi
     rm -f "$CONF/rescan"
-    check
+    # stdin must not be the event FIFO: `cmd` returns nothing when it is.
+    check </dev/null
     kill -0 "$INO" 2>/dev/null || { log "inotifyd exited, restarting it"; start_inotifyd; }
 
     # Sleep until a relevant event or the backstop timeout. After one, wait for
