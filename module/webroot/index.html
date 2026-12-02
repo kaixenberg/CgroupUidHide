@@ -194,14 +194,16 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let cb = 0;
-function exec(cmd) {
+function exec(cmd, timeoutMs = 15000) {
   return new Promise((resolve) => {
     if (typeof ksu === 'undefined') return resolve({ errno: 1, stdout: '', stderr: 'Open this page from the KernelSU manager.' });
     const name = `cuh_cb_${Date.now()}_${cb++}`;
-    window[name] = (errno, stdout, stderr) => { delete window[name]; resolve({ errno, stdout, stderr }); };
+    const timer = setTimeout(() => { delete window[name]; resolve({ errno: 124, stdout: '', stderr: 'timed out' }); }, timeoutMs);
+    window[name] = (errno, stdout, stderr) => { clearTimeout(timer); delete window[name]; resolve({ errno, stdout, stderr }); };
     ksu.exec(cmd, '{}', name);
   });
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function snack(msg) {
   const s = $('snack');
@@ -215,7 +217,10 @@ function pkgInfo(pkgs) {
   if (want.length && typeof ksu !== 'undefined' && typeof ksu.getPackagesInfo === 'function') {
     try {
       for (const i of JSON.parse(ksu.getPackagesInfo(JSON.stringify(want)))) {
-        if (i && i.packageName) infoCache[i.packageName] = i;
+        if (!i || !i.packageName) continue;
+        const prev = infoCache[i.packageName];
+        // Keep the main user's entry when a package is listed once per user.
+        if (!prev || (prev.isClone || prev.userId > 0)) infoCache[i.packageName] = i;
       }
     } catch (e) { /* older manager: show package names only */ }
   }
@@ -231,6 +236,7 @@ function appRow(info, trailing) {
 }
 
 let targets = [];
+let watcherPid = null;
 
 async function load() {
   const script = `
@@ -252,6 +258,7 @@ async function load() {
   const st = Object.fromEntries((sec.status || []).filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
   const proc = (sec.proc || [''])[0];
   const running = proc.startsWith('running');
+  watcherPid = running ? proc.split(' ')[1] : null;
   let state = st.state || 'waiting', text = st.text || 'No status yet';
   if (!running && state !== 'error') { state = 'stopped'; text = 'Watcher isn’t running'; }
   setStatus(state, { active: 'Active', waiting: 'Waiting', stopped: 'Stopped', error: 'Needs attention' }[state] || state, text);
@@ -305,11 +312,21 @@ $('rescan').onclick = async () => {
   snack('Checking…'); setTimeout(load, 7000);
 };
 $('restart').onclick = async () => {
+  const btn = $('restart'), old = watcherPid;
+  btn.disabled = true; snack('Starting the watcher…');
   // The module dir is in modules_update until the first reboot after an install.
+  // The subshell exits at once, so the manager's exec isn't left waiting on the watcher.
   const r = await exec(`for d in /data/adb/modules_update/${ID} /data/adb/modules/${ID}; do
-      [ -f $d/service.sh ] && { setsid sh $d/service.sh </dev/null >/dev/null 2>&1 & echo ok; exit 0; }; done; echo "service.sh not found" >&2; exit 1`);
-  snack(r.errno ? `Couldn’t start: ${r.stderr}` : 'Watcher started');
-  setTimeout(load, 3000);
+      if [ -f $d/service.sh ]; then (setsid sh $d/service.sh </dev/null >/dev/null 2>&1 &); echo ok; exit 0; fi
+    done; echo "service.sh not found" >&2; exit 1`, 8000);
+  if (r.errno && r.errno !== 124) { snack(`Couldn’t start: ${r.stderr}`); btn.disabled = false; return; }
+  // The new watcher replaces the old one and needs a few seconds to report in.
+  for (let i = 0; i < 12; i++) {
+    await sleep(1500);
+    await load();
+    if (watcherPid && watcherPid !== old) { snack(`Watcher running (pid ${watcherPid})`); btn.disabled = false; return; }
+  }
+  snack('The watcher didn’t start; see the log'); btn.disabled = false;
 };
 
 // App picker
@@ -324,7 +341,17 @@ async function loadApps() {
     const r = await exec(`pm list packages ${type === 'user' ? '-3' : ''}`);
     pkgs = r.stdout.split('\n').map((l) => l.replace('package:', '').trim()).filter(Boolean);
   }
-  apps = pkgInfo(pkgs).map((i) => ({ ...i, appLabel: i.missing ? i.packageName : (i.appLabel || i.packageName) }))
+  // listPackages and getPackagesInfo can return one entry per user (Second Space,
+  // clones). The watcher covers every user a target is installed for, so list
+  // each package once, preferring its main-user entry.
+  pkgs = [...new Set(pkgs.map((p) => (typeof p === 'string' ? p : p && p.packageName)).filter(Boolean))];
+  const byPkg = new Map();
+  for (const i of pkgInfo(pkgs)) {
+    const prev = byPkg.get(i.packageName);
+    const main = !i.isClone && !(i.userId > 0);
+    if (!prev || (main && (prev.isClone || prev.userId > 0))) byPkg.set(i.packageName, i);
+  }
+  apps = [...byPkg.values()].map((i) => ({ ...i, appLabel: i.missing ? i.packageName : (i.appLabel || i.packageName) }))
     .sort((a, b) => a.appLabel.localeCompare(b.appLabel));
   renderApps();
 }

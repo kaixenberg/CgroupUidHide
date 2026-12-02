@@ -1,7 +1,7 @@
 id=cgroupuidhide
 name=Cgroup UID Hide
-version=v3.2
-versionCode=5
+version=v3.3
+versionCode=6
 author=kaixenberg
 description=Hides /sys/fs/cgroup/apps/uid_N folders of apps that the watched apps can't see, so a hidden app's UID can't be found through its cgroup folder. Needs SuSFS.
 updateJson=https://raw.githubusercontent.com/kaixenberg/CgroupUidHide/main/update.json

@@ -28,6 +28,12 @@ A small watcher, started at boot and right after install:
    with no package (apps uninstalled since boot). SuSFS re-applies these
    entries by path whenever zygote starts an app, so a folder created later
    is hidden before the target can look.
+   Android deletes a `uid_N` folder when its app's last process dies and
+   creates a new one on the next start. The SuSFS LKM (susfs4ksu-for-lkm)
+   keeps a rule on the inode it first found, so the watcher also watches
+   `/sys/fs/cgroup/apps` and re-registers a hidden UID's rule as soon as its
+   folder is created (`/proc/susfs_path`). With built-in SuSFS it flags the
+   new folder directly.
 3. Then sleeps until something changes: the installed package list
    (`/data/system/packages.list`), Hide My Applist's `config.json`,
    `targets.txt`, or the module being disabled. A full check also runs every

@@ -9,11 +9,16 @@
 # For each target, this lists the packages the target's own UID can see. It
 # adds a SuSFS sus_path_loop entry for the UID of every package the target
 # can't see, whether or not its folder exists yet, and for every existing
-# folder with no visible package (apps uninstalled since boot). sus_path_loop
-# entries are re-applied by path each time zygote starts an app, so a folder
-# created later is hidden from the next app that starts, with no polling.
+# folder with no visible package (apps uninstalled since boot).
 #
-# The watcher sleeps until something changes: the installed package list,
+# Android deletes a uid_N folder when the app's last process dies and creates
+# a new one (new inode) when it starts again. Built-in SuSFS re-flags loop
+# entries by path on each app spawn, but the SuSFS LKM (susfs4ksu-for-lkm)
+# pins the inode a rule first resolved to, and stops retrying unresolved rules
+# after 2 minutes. So the watcher also watches /sys/fs/cgroup/apps and
+# re-registers a hidden UID's rule the moment its folder is created.
+#
+# Otherwise it sleeps until something changes: the installed package list,
 # Hide My Applist's config, targets.txt, a `rescan` request, or the module
 # being disabled. A full check also runs every 10 minutes as a backstop.
 # It writes its state into the module description and $CONF/status.
@@ -31,6 +36,7 @@ BOOT=$(cat /proc/sys/kernel/random/boot_id)
 LOG=$CONF/log
 HIDDEN=$CONF/hidden   # first line is the boot id, then one UID per line
 FIFO=$CONF/.events.$$
+LKM_CTL=/proc/susfs_path   # control node of the SuSFS LKM, absent with built-in SuSFS
 
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
@@ -46,6 +52,7 @@ status() {
         grep -qxF "$line" "$d/module.prop" && continue
         grep -v '^description=' "$d/module.prop" > "$d/module.prop.tmp"
         echo "$line" >> "$d/module.prop.tmp"
+        chmod 644 "$d/module.prop.tmp"
         mv -f "$d/module.prop.tmp" "$d/module.prop"
     done
 }
@@ -145,18 +152,40 @@ invisible() {
     rm -f "$CONF/.visible" "$CONF/.all" "$CONF/.folders"
 }
 
+# Point a hidden UID's rule at its folder's current inode (no-op if the folder
+# doesn't exist). The LKM keeps a rule on the inode it first saw, so drop and
+# re-add the rule; built-in SuSFS just needs the new inode flagged.
+refresh() {
+    p="$CG/uid_$1"
+    [ -d "$p" ] || return 0
+    if [ -e "$LKM_CTL" ]; then
+        echo "del $p" > "$LKM_CTL" 2>/dev/null
+        echo "add $p" > "$LKM_CTL" 2>/dev/null ||
+            "$SUSFS" add_sus_path_loop "$p" >/dev/null 2>&1
+    else
+        "$SUSFS" add_sus_path "$p" >/dev/null 2>&1
+    fi
+}
+
 check() {
     : > "$CONF/.watched"
-    n=0; failed=0
+    n=0; failed=0; NEW=""
     for uid in $(invisible); do
         grep -qx "$uid" "$HIDDEN" && continue
         if "$SUSFS" add_sus_path_loop "$CG/uid_$uid" >/dev/null 2>&1; then
             echo "$uid" >> "$HIDDEN"
+            NEW="$NEW $uid"
             n=$((n + 1))
         else
             failed=$((failed + 1))
             log "add_sus_path_loop failed for uid_$uid"
         fi
+    done
+    # Folders recreated while nobody was watching (soft reboot, watcher restart)
+    # still have rules on their old inodes.
+    for uid in $(tail -n +2 "$HIDDEN"); do
+        case " $NEW " in *" $uid "*) continue ;; esac
+        refresh "$uid"
     done
     total=$(($(wc -l < "$HIDDEN") - 1))
     apps=$(sort -u "$CONF/.watched" | wc -l)
@@ -176,13 +205,14 @@ stopped() {
 }
 
 # Event source: busybox inotifyd, one line per event ("<events> <dir> <name>").
+# /sys/fs/cgroup/apps: a uid_N folder was created (handled right away).
 # /data/system: packages.list is rewritten on every install, update and removal.
 # Hide My Applist's folder: its config changes. $CONF: targets.txt or rescan.
 # The module folder: disable or remove flags.
 INO=""
 start_inotifyd() {
     [ -n "$INO" ] && kill "$INO" 2>/dev/null
-    set -- /data/system:wy "$CONF:wyn"
+    set -- "$CG:n" /data/system:wy "$CONF:wyn"
     # inotifyd gives up if any folder is missing, so only pass ones that exist.
     [ -d "/data/adb/modules/$ID" ] && set -- "$@" "/data/adb/modules/$ID:n"
     for d in /data/misc/hide_my_applist_*; do
@@ -191,7 +221,14 @@ start_inotifyd() {
     "$bb" inotifyd - "$@" < /dev/null > "$FIFO" 2>/dev/null &
     INO=$!
 }
-relevant() {   # $1 = dir, $2 = name
+# Handle one event. Returns 0 when it calls for a full check.
+on_event() {   # $1 = dir, $2 = name
+    if [ "$1" = "$CG" ]; then
+        case "$2" in
+            uid_*) grep -qx "${2#uid_}" "$HIDDEN" && refresh "${2#uid_}" ;;
+        esac
+        return 1
+    fi
     case "$1:$2" in
         /data/system:packages.list|*/hide_my_applist_*:config.json) return 0 ;;
         "$CONF":targets.txt|"$CONF":rescan) return 0 ;;
@@ -227,8 +264,11 @@ while :; do
     deadline=$((SECONDS + BACKSTOP))
     while left=$((deadline - SECONDS)); [ "$left" -gt 0 ] &&
           read -t "$left" -r ev dir name <&3; do
-        relevant "$dir" "$name" || continue
-        while read -t "$SETTLE" -r ev dir name <&3; do :; done
+        on_event "$dir" "$name" </dev/null || continue
+        # Let the burst settle, still handling folder creations as they come.
+        while read -t "$SETTLE" -r ev dir name <&3; do
+            on_event "$dir" "$name" </dev/null
+        done
         break
     done
 done

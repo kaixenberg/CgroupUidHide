@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.3
+
+- Fix: hidden folders became visible again after their app restarted or a
+  soft reboot. Android deletes a `uid_N` folder when its app's last process
+  dies and creates a new one on the next start. The SuSFS LKM
+  (susfs4ksu-for-lkm) keeps each rule on the inode it first found and stops
+  retrying unresolved rules after 2 minutes, so new folders weren't hidden.
+  The watcher now watches `/sys/fs/cgroup/apps` and re-registers a hidden
+  UID's rule (`del`/`add` on `/proc/susfs_path`) the moment its folder is
+  created. With built-in SuSFS it flags the new folder with `add_sus_path`.
+  Every full check also refreshes all hidden folders.
+- WebUI: **Restart watcher** starts it fully detached and waits until the new
+  watcher reports in, instead of looking like nothing happened.
+- WebUI: the app picker lists each package once, not once per user.
+- `module.prop` keeps mode 644 when the status is written.
+
 ## v3.2
 
 - Fix: v3 and v3.1 found none of the watched apps. `cmd` hands its stdout to
