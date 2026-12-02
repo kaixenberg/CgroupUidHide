@@ -35,13 +35,29 @@ processes whose mounts it has undone.
 ## Requirements
 
 - KernelSU (or a fork) with SuSFS, and `ksu_susfs` at `/data/adb/ksu/bin`
-- A SuSFS version with `add_sus_path_loop`
+- `CONFIG_KSU_SUSFS_SUS_PATH` in the kernel, and a `ksu_susfs` with
+  `add_sus_path_loop`. The installer checks both and stops if either is
+  missing.
+
+## Status and WebUI
+
+The module description in the manager shows the current state, for example
+"✅ Watching 2 app(s) · 52 folders hidden", or what's wrong if SuSFS isn't
+usable.
+
+Open the module's WebUI in the KernelSU manager to:
+
+- see the watcher's state, how many folders are hidden, and the SuSFS version
+- check now, or start or restart the watcher
+- add apps from a searchable list (or by package name) and remove them
+- read the log
 
 ## Configuration
 
-`/data/adb/cgroupuidhide/targets.txt` holds one package per line. The
+The WebUI edits `/data/adb/cgroupuidhide/targets.txt`, which holds one package
+per line, and you can also edit it by hand. The
 default lists Paytm (`net.one97.paytm`) and BHIM (`in.org.npci.upiapp`).
-The watcher reads it on each check, and updates keep your copy.
+The watcher applies changes within 5 s, and module updates keep your copy.
 
 Log: `/data/adb/cgroupuidhide/log`. UIDs hidden this boot:
 `/data/adb/cgroupuidhide/hidden`.

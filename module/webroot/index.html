@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cgroup UID Hide</title>
+<!-- Served by the KernelSU manager: system (Monet) colours and window insets. -->
+<link rel="stylesheet" href="https://mui.kernelsu.org/internal/colors.css">
+<link rel="stylesheet" href="https://mui.kernelsu.org/internal/insets.css">
+<style>
+:root {
+  --c-primary: var(--primary, #4f5b92);
+  --c-on-primary: var(--onPrimary, #ffffff);
+  --c-primary-container: var(--primaryContainer, #dde1ff);
+  --c-on-primary-container: var(--onPrimaryContainer, #36437a);
+  --c-secondary-container: var(--secondaryContainer, #dfe1f9);
+  --c-on-secondary-container: var(--onSecondaryContainer, #42465b);
+  --c-tertiary-container: var(--tertiaryContainer, #fdd7fa);
+  --c-on-tertiary-container: var(--onTertiaryContainer, #5c3b5c);
+  --c-error: var(--error, #ba1a1a);
+  --c-error-container: var(--errorContainer, #ffdad6);
+  --c-on-error-container: var(--onErrorContainer, #93000a);
+  --c-surface: var(--surface, #fbf8ff);
+  --c-on-surface: var(--onSurface, #1b1b21);
+  --c-on-surface-variant: var(--onSurfaceVariant, #45464f);
+  --c-container: var(--surfaceContainer, #efedf4);
+  --c-container-high: var(--surfaceContainerHigh, #e9e7ef);
+  --c-outline: var(--outline, #767680);
+  --c-outline-variant: var(--outlineVariant, #c6c5d0);
+  --inset-top: var(--window-inset-top, 0px);
+  --inset-bottom: var(--window-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-primary: var(--primary, #b8c4ff);
+    --c-on-primary: var(--onPrimary, #212c61);
+    --c-primary-container: var(--primaryContainer, #374379);
+    --c-on-primary-container: var(--onPrimaryContainer, #dde1ff);
+    --c-secondary-container: var(--secondaryContainer, #42465b);
+    --c-on-secondary-container: var(--onSecondaryContainer, #dfe1f9);
+    --c-tertiary-container: var(--tertiaryContainer, #5c3b5c);
+    --c-on-tertiary-container: var(--onTertiaryContainer, #fdd7fa);
+    --c-error: var(--error, #ffb4ab);
+    --c-error-container: var(--errorContainer, #93000a);
+    --c-on-error-container: var(--onErrorContainer, #ffdad6);
+    --c-surface: var(--surface, #131318);
+    --c-on-surface: var(--onSurface, #e4e1e9);
+    --c-on-surface-variant: var(--onSurfaceVariant, #c6c5d0);
+    --c-container: var(--surfaceContainer, #1f1f25);
+    --c-container-high: var(--surfaceContainerHigh, #2a292f);
+    --c-outline: var(--outline, #90909a);
+    --c-outline-variant: var(--outlineVariant, #45464f);
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--c-surface); color: var(--c-on-surface);
+  font-family: "Google Sans", Roboto, system-ui, sans-serif; }
+body { padding: calc(var(--inset-top) + 8px) 16px calc(var(--inset-bottom) + 96px); }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 4px 16px; }
+header h1 { font-size: 22px; font-weight: 400; margin: 0; flex: 1; }
+.card { background: var(--c-container); border-radius: 24px; padding: 16px 20px; margin-bottom: 12px; }
+.card h2 { font-size: 14px; font-weight: 500; color: var(--c-primary); margin: 0 0 12px; letter-spacing: .1px; }
+.status { display: flex; gap: 14px; align-items: center; border-radius: 24px; padding: 18px 20px; margin-bottom: 12px; }
+.status.active { background: var(--c-primary-container); color: var(--c-on-primary-container); }
+.status.waiting, .status.stopped { background: var(--c-tertiary-container); color: var(--c-on-tertiary-container); }
+.status.error { background: var(--c-error-container); color: var(--c-on-error-container); }
+.status svg { width: 32px; height: 32px; flex: none; fill: currentColor; }
+.status .t1 { font-size: 18px; }
+.status .t2 { font-size: 13px; opacity: .85; margin-top: 2px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; font-size: 13px; }
+.facts .k { color: var(--c-on-surface-variant); }
+.facts .v { font-size: 15px; margin-top: 2px; word-break: break-all; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+button { font: inherit; border: none; cursor: pointer; }
+.btn { height: 40px; padding: 0 20px; border-radius: 20px; font-size: 14px; font-weight: 500; }
+.btn.filled { background: var(--c-primary); color: var(--c-on-primary); }
+.btn.tonal { background: var(--c-secondary-container); color: var(--c-on-secondary-container); }
+.btn.text { background: none; color: var(--c-primary); padding: 0 12px; }
+.btn:disabled { opacity: .38; }
+.app { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+.app img, .app .ph { width: 40px; height: 40px; border-radius: 12px; flex: none; background: var(--c-container-high); }
+.app .meta { flex: 1; min-width: 0; }
+.app .l { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app .p { font-size: 12px; color: var(--c-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: 40px; height: 40px; border-radius: 20px; background: none; color: var(--c-on-surface-variant);
+  display: grid; place-items: center; flex: none; }
+.icon-btn:active { background: var(--c-container-high); }
+.icon-btn svg { width: 24px; height: 24px; fill: currentColor; }
+.empty { color: var(--c-on-surface-variant); font-size: 14px; padding: 8px 0; }
+pre { margin: 0; font: 11.5px/1.5 "Roboto Mono", monospace; white-space: pre-wrap; word-break: break-all;
+  color: var(--c-on-surface-variant); max-height: 220px; overflow: auto; }
+.fab { position: fixed; right: 16px; bottom: calc(var(--inset-bottom) + 16px); height: 56px; padding: 0 20px 0 16px;
+  border-radius: 16px; background: var(--c-primary-container); color: var(--c-on-primary-container);
+  display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 500;
+  box-shadow: 0 3px 6px rgba(0,0,0,.2); }
+.fab svg { width: 24px; height: 24px; fill: currentColor; }
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: none; z-index: 10; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--inset-top) + 48px); z-index: 11;
+  background: var(--c-container); border-radius: 28px 28px 0 0; display: none; flex-direction: column;
+  padding: 8px 16px calc(var(--inset-bottom) + 8px); }
+.open .sheet-bg { display: block; } .open .sheet { display: flex; }
+.handle { width: 32px; height: 4px; border-radius: 2px; background: var(--c-outline); margin: 8px auto 16px; opacity: .6; }
+.search { display: flex; align-items: center; gap: 8px; height: 56px; border-radius: 28px; padding: 0 8px 0 16px;
+  background: var(--c-container-high); margin-bottom: 8px; }
+.search svg { width: 24px; height: 24px; fill: var(--c-on-surface-variant); flex: none; }
+.search input { flex: 1; border: none; background: none; outline: none; font: inherit; font-size: 16px; color: var(--c-on-surface); min-width: 0; }
+.chips { display: flex; gap: 8px; margin-bottom: 8px; }
+.chip { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--c-outline-variant);
+  background: none; color: var(--c-on-surface-variant); font-size: 13px; font-weight: 500; }
+.chip.on { background: var(--c-secondary-container); color: var(--c-on-secondary-container); border-color: transparent; }
+.list { flex: 1; overflow: auto; }
+.list .app { padding: 8px 4px; border-radius: 16px; }
+.list .app:active { background: var(--c-container-high); }
+.list .added { font-size: 12px; color: var(--c-primary); font-weight: 500; }
+.snack { position: fixed; left: 16px; right: 16px; bottom: calc(var(--inset-bottom) + 88px); z-index: 20;
+  background: var(--c-on-surface); color: var(--c-surface); border-radius: 8px; padding: 14px 16px; font-size: 14px;
+  opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; }
+.snack.show { opacity: 1; transform: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cgroup UID Hide</h1>
+  <button class="icon-btn" id="refresh" aria-label="Refresh">
+    <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+  </button>
+</header>
+
+<div class="status waiting" id="status">
+  <svg viewBox="0 0 24 24" id="status-icon"></svg>
+  <div><div class="t1" id="status-t1">Loading…</div><div class="t2" id="status-t2"></div></div>
+</div>
+
+<div class="card">
+  <h2>Watcher</h2>
+  <div class="facts">
+    <div><div class="k">Process</div><div class="v" id="f-proc">–</div></div>
+    <div><div class="k">Folders hidden this boot</div><div class="v" id="f-hidden">–</div></div>
+    <div><div class="k">SuSFS</div><div class="v" id="f-susfs">–</div></div>
+    <div><div class="k">Last check</div><div class="v" id="f-time">–</div></div>
+  </div>
+  <div class="row">
+    <button class="btn filled" id="rescan">Check now</button>
+    <button class="btn tonal" id="restart">Restart watcher</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Watched apps</h2>
+  <div id="targets"></div>
+</div>
+
+<div class="card">
+  <h2>Log</h2>
+  <pre id="log">–</pre>
+</div>
+
+<button class="fab" id="add">
+  <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>Add app
+</button>
+
+<div id="picker">
+  <div class="sheet-bg" id="sheet-bg"></div>
+  <div class="sheet">
+    <div class="handle"></div>
+    <div class="search">
+      <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      <input id="q" placeholder="Search apps or type a package name" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="icon-btn" id="close" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="chips">
+      <button class="chip on" data-type="user">User apps</button>
+      <button class="chip" data-type="all">All apps</button>
+    </div>
+    <div class="list" id="list"><div class="empty">Loading apps…</div></div>
+  </div>
+</div>
+
+<div class="snack" id="snack"></div>
+
+<script>
+const CONF = '/data/adb/cgroupuidhide';
+const ID = 'cgroupuidhide';
+const PKG_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
+const ICONS = {
+  active: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+  waiting: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-2V7h2v6zm0 4h-2v-2h2v2z',
+  stopped: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 14H9V8h2v8zm4 0h-2V8h2v8z',
+  error: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let cb = 0;
+function exec(cmd) {
+  return new Promise((resolve) => {
+    if (typeof ksu === 'undefined') return resolve({ errno: 1, stdout: '', stderr: 'Open this page from the KernelSU manager.' });
+    const name = `cuh_cb_${Date.now()}_${cb++}`;
+    window[name] = (errno, stdout, stderr) => { delete window[name]; resolve({ errno, stdout, stderr }); };
+    ksu.exec(cmd, '{}', name);
+  });
+}
+
+function snack(msg) {
+  const s = $('snack');
+  s.textContent = msg; s.classList.add('show');
+  clearTimeout(snack.t); snack.t = setTimeout(() => s.classList.remove('show'), 2600);
+}
+
+const infoCache = {};
+function pkgInfo(pkgs) {
+  const want = pkgs.filter((p) => !(p in infoCache));
+  if (want.length && typeof ksu !== 'undefined' && typeof ksu.getPackagesInfo === 'function') {
+    try {
+      for (const i of JSON.parse(ksu.getPackagesInfo(JSON.stringify(want)))) {
+        if (i && i.packageName) infoCache[i.packageName] = i;
+      }
+    } catch (e) { /* older manager: show package names only */ }
+  }
+  return pkgs.map((p) => infoCache[p] || { packageName: p, appLabel: p, missing: true });
+}
+
+function appRow(info, trailing) {
+  const label = info.appLabel || info.packageName;
+  return `<div class="app" data-pkg="${esc(info.packageName)}">
+    <img src="ksu://icon/${esc(info.packageName)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">
+    <div class="meta"><div class="l">${esc(label)}</div><div class="p">${esc(info.packageName)}</div></div>
+    ${trailing}</div>`;
+}
+
+let targets = [];
+
+async function load() {
+  const script = `
+    cd ${CONF} 2>/dev/null || exit 0
+    echo "@status"; cat status 2>/dev/null
+    echo "@targets"; sed -e 's/#.*//' -e 's/[[:space:]]//g' targets.txt 2>/dev/null | grep -v '^$'
+    echo "@hidden"; echo $(( $(wc -l < hidden 2>/dev/null || echo 1) - 1 ))
+    echo "@proc"; read -r b p < pid 2>/dev/null
+    [ "$b" = "$(cat /proc/sys/kernel/random/boot_id)" ] && grep -q ${ID} /proc/$p/cmdline 2>/dev/null && echo "running $p" || echo stopped
+    echo "@susfs"; S=/data/adb/ksu/bin/ksu_susfs
+    if [ -x $S ]; then v=$($S show version 2>/dev/null); $S show enabled_features 2>/dev/null | grep -qx CONFIG_KSU_SUSFS_SUS_PATH && echo "$v · SUS_PATH ✓" || echo "$v · no SUS_PATH"; else echo missing; fi
+    echo "@log"; tail -n 30 log 2>/dev/null`;
+  const r = await exec(script);
+  if (r.errno && !r.stdout) { setStatus('error', 'Can’t reach the shell', r.stderr); return; }
+  const sec = {}; let cur = null;
+  for (const line of r.stdout.split('\n')) {
+    if (line.startsWith('@')) { cur = line.slice(1); sec[cur] = []; } else if (cur) sec[cur].push(line);
+  }
+  const st = Object.fromEntries((sec.status || []).filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  const proc = (sec.proc || [''])[0];
+  const running = proc.startsWith('running');
+  let state = st.state || 'waiting', text = st.text || 'No status yet';
+  if (!running && state !== 'error') { state = 'stopped'; text = 'Watcher isn’t running'; }
+  setStatus(state, { active: 'Active', waiting: 'Waiting', stopped: 'Stopped', error: 'Needs attention' }[state] || state, text);
+
+  $('f-proc').textContent = running ? `Running (pid ${proc.split(' ')[1]})` : 'Not running';
+  $('f-hidden').textContent = (sec.hidden || ['–'])[0];
+  $('f-susfs').textContent = (sec.susfs || ['–'])[0] || '–';
+  $('f-time').textContent = st.time ? new Date(st.time * 1000).toLocaleTimeString() : '–';
+  $('restart').textContent = running ? 'Restart watcher' : 'Start watcher';
+  $('log').textContent = (sec.log || []).filter(Boolean).reverse().join('\n') || 'Nothing logged this boot.';
+
+  targets = (sec.targets || []).filter((p) => PKG_RE.test(p));
+  renderTargets();
+}
+
+function setStatus(state, t1, t2) {
+  $('status').className = `status ${state}`;
+  $('status-icon').innerHTML = `<path d="${ICONS[state] || ICONS.error}"/>`;
+  $('status-t1').textContent = t1;
+  $('status-t2').textContent = t2 || '';
+}
+
+function renderTargets() {
+  if (!targets.length) { $('targets').innerHTML = '<div class="empty">No apps watched. Add the apps that check for hidden UIDs.</div>'; return; }
+  $('targets').innerHTML = pkgInfo(targets).map((i) => appRow(
+    i.missing ? { ...i, appLabel: `${i.packageName} (not installed)` } : i,
+    `<button class="icon-btn" data-remove="${esc(i.packageName)}" aria-label="Remove">
+      <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>`)).join('');
+}
+
+async function saveTargets(list, msg) {
+  list = [...new Set(list)].filter((p) => PKG_RE.test(p));
+  const lines = ['# Apps that scan /sys/fs/cgroup/apps for UIDs with no visible package.',
+    '# One package name per line. Edited by the WebUI.', ...list];
+  // Package names are checked against PKG_RE, so quoting them is safe.
+  const body = lines.map((l) => `'${l.replace(/'/g, '')}'`).join(' ');
+  const r = await exec(`mkdir -p ${CONF} && printf '%s\\n' ${body} > ${CONF}/targets.txt.tmp && mv -f ${CONF}/targets.txt.tmp ${CONF}/targets.txt`);
+  if (r.errno) { snack(`Couldn’t save: ${r.stderr || r.errno}`); return; }
+  targets = list; renderTargets(); snack(msg);
+  setTimeout(load, 7000); // the watcher picks the change up within 5 s
+}
+
+$('targets').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-remove]');
+  if (b) saveTargets(targets.filter((p) => p !== b.dataset.remove), `Removed ${b.dataset.remove}`);
+});
+
+$('refresh').onclick = () => load().then(() => snack('Refreshed'));
+$('rescan').onclick = async () => {
+  await exec(`touch ${CONF}/rescan`);
+  snack('Checking…'); setTimeout(load, 7000);
+};
+$('restart').onclick = async () => {
+  // The module dir is in modules_update until the first reboot after an install.
+  const r = await exec(`for d in /data/adb/modules_update/${ID} /data/adb/modules/${ID}; do
+      [ -f $d/service.sh ] && { setsid sh $d/service.sh </dev/null >/dev/null 2>&1 & echo ok; exit 0; }; done; echo "service.sh not found" >&2; exit 1`);
+  snack(r.errno ? `Couldn’t start: ${r.stderr}` : 'Watcher started');
+  setTimeout(load, 3000);
+};
+
+// App picker
+let apps = null, type = 'user';
+async function loadApps() {
+  $('list').innerHTML = '<div class="empty">Loading apps…</div>';
+  let pkgs = [];
+  if (typeof ksu !== 'undefined' && typeof ksu.listPackages === 'function') {
+    try { pkgs = JSON.parse(ksu.listPackages(type)); } catch (e) { pkgs = []; }
+  }
+  if (!pkgs.length) {
+    const r = await exec(`pm list packages ${type === 'user' ? '-3' : ''}`);
+    pkgs = r.stdout.split('\n').map((l) => l.replace('package:', '').trim()).filter(Boolean);
+  }
+  apps = pkgInfo(pkgs).map((i) => ({ ...i, appLabel: i.missing ? i.packageName : (i.appLabel || i.packageName) }))
+    .sort((a, b) => a.appLabel.localeCompare(b.appLabel));
+  renderApps();
+}
+function renderApps() {
+  if (!apps) return;
+  const q = $('q').value.trim().toLowerCase();
+  let shown = apps.filter((a) => !q || a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q));
+  let html = '';
+  if (q && PKG_RE.test(q) && !apps.some((a) => a.packageName === q)) {
+    html += appRow({ packageName: q, appLabel: 'Add this package name' }, '');
+  }
+  html += shown.slice(0, 300).map((a) => appRow(a, targets.includes(a.packageName) ? '<span class="added">Watched</span>' : '')).join('');
+  $('list').innerHTML = html || '<div class="empty">No matching apps.</div>';
+}
+$('list').addEventListener('click', (e) => {
+  const row = e.target.closest('.app');
+  if (!row) return;
+  const pkg = row.dataset.pkg;
+  if (targets.includes(pkg)) { snack('Already watched'); return; }
+  closePicker();
+  saveTargets([...targets, pkg], `Watching ${infoCache[pkg]?.appLabel || pkg}`);
+});
+$('q').addEventListener('input', renderApps);
+document.querySelectorAll('.chip').forEach((c) => c.onclick = () => {
+  document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+  type = c.dataset.type; loadApps();
+});
+function closePicker() { $('picker').classList.remove('open'); }
+$('add').onclick = () => { $('picker').classList.add('open'); $('q').value = ''; if (!apps) loadApps(); else renderApps(); };
+$('close').onclick = closePicker;
+$('sheet-bg').onclick = closePicker;
+
+load();
+setInterval(() => { if (!document.hidden && !$('picker').classList.contains('open')) load(); }, 10000);
+</script>
+</body>
+</html>

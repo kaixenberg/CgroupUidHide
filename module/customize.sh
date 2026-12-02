@@ -1,7 +1,14 @@
 SKIPUNZIP=0
 CONF=/data/adb/cgroupuidhide
+SUSFS=/data/adb/ksu/bin/ksu_susfs
 
-[ -x /data/adb/ksu/bin/ksu_susfs ] || abort "! ksu_susfs not found: this module needs SuSFS"
+# The module only works through SuSFS sus_path_loop, so check for it first.
+[ -x "$SUSFS" ] || abort "! ksu_susfs not found at $SUSFS: this module needs SuSFS"
+"$SUSFS" show enabled_features 2>/dev/null | grep -qx CONFIG_KSU_SUSFS_SUS_PATH ||
+    abort "! The kernel's SuSFS has no SUS_PATH (or SuSFS isn't loaded right now)"
+"$SUSFS" 2>&1 | grep -q add_sus_path_loop ||
+    abort "! ksu_susfs is too old: it has no add_sus_path_loop"
+ui_print "- SuSFS $("$SUSFS" show version 2>/dev/null) with SUS_PATH found"
 
 mkdir -p "$CONF"
 if [ ! -f "$CONF/targets.txt" ]; then
