@@ -244,7 +244,7 @@ async function load() {
     echo "@status"; cat status 2>/dev/null
     echo "@targets"; sed -e 's/#.*//' -e 's/[[:space:]]//g' targets.txt 2>/dev/null | grep -v '^$'
     echo "@hidden"; echo $(( $(wc -l < hidden 2>/dev/null || echo 1) - 1 ))
-    echo "@proc"; read -r b p < pid 2>/dev/null
+    echo "@proc"; read -r b p _ < pid 2>/dev/null
     [ "$b" = "$(cat /proc/sys/kernel/random/boot_id)" ] && grep -q ${ID} /proc/$p/cmdline 2>/dev/null && echo "running $p" || echo stopped
     echo "@susfs"; S=/data/adb/ksu/bin/ksu_susfs
     if [ -x $S ]; then v=$($S show version 2>/dev/null); $S show enabled_features 2>/dev/null | grep -qx CONFIG_KSU_SUSFS_SUS_PATH && echo "$v · SUS_PATH ✓" || echo "$v · no SUS_PATH"; else echo missing; fi

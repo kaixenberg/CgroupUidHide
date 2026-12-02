@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.4
+
+- Fix: a watcher started from the KernelSU manager (its installer or the
+  WebUI's **Restart watcher**) stayed in the manager app's cgroup, so Android
+  froze it as soon as the manager went to the background, and would kill it
+  with the app. The watcher now moves itself to the root cgroups first.
+- A new watcher now force-kills the old one and its inotifyd (a frozen
+  process never runs a TERM handler), and removes stale event FIFOs.
+
 ## v3.3
 
 - Fix: hidden folders became visible again after their app restarted or a

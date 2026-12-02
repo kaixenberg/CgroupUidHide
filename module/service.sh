@@ -31,6 +31,14 @@ BACKSTOP=600     # seconds between checks when nothing happens
 SETTLE=3         # seconds to wait for a burst of events to finish
 DESC="Hides /sys/fs/cgroup/apps/uid_N folders of apps that the watched apps can't see, so a hidden app's UID can't be found through its cgroup folder. Needs SuSFS."
 
+# Leave the cgroups of whatever started this. Started from the manager's
+# installer or WebUI, the watcher would sit in the manager app's cgroup, which
+# Android freezes when the app goes to the background and kills with the app.
+for f in /sys/fs/cgroup/cgroup.procs /dev/memcg/cgroup.procs /dev/cpuset/cgroup.procs \
+         /dev/cpuctl/cgroup.procs /dev/stune/cgroup.procs; do
+    [ -e "$f" ] && echo $$ > "$f" 2>/dev/null
+done
+
 mkdir -p "$CONF"
 BOOT=$(cat /proc/sys/kernel/random/boot_id)
 LOG=$CONF/log
@@ -71,11 +79,14 @@ for bb in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/bu
 done
 
 # One watcher per boot: a new one (install or update) replaces the old one.
-if read -r b pid 2>/dev/null < "$CONF/pid" && [ "$b" = "$BOOT" ] &&
-   grep -q "$ID" "/proc/$pid/cmdline" 2>/dev/null; then
-    kill "$pid" 2>/dev/null
-    sleep 1
+# The pid file holds "<boot id> <watcher pid> [<inotifyd pid>]".
+if read -r b pid ino 2>/dev/null < "$CONF/pid" && [ "$b" = "$BOOT" ]; then
+    # SIGKILL: an old watcher may be frozen (see above), and frozen tasks never
+    # run a TERM trap. Its inotifyd goes with it.
+    grep -q "$ID" "/proc/$pid/cmdline" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+    [ -n "$ino" ] && grep -q inotifyd "/proc/$ino/cmdline" 2>/dev/null && kill -9 "$ino" 2>/dev/null
 fi
+rm -f "$CONF"/.events.*
 echo "$BOOT $$" > "$CONF/pid"
 
 # SuSFS can't remove entries, so the list of UIDs added this boot is kept to
@@ -220,6 +231,7 @@ start_inotifyd() {
     done
     "$bb" inotifyd - "$@" < /dev/null > "$FIFO" 2>/dev/null &
     INO=$!
+    echo "$BOOT $$ $INO" > "$CONF/pid"
 }
 # Handle one event. Returns 0 when it calls for a full check.
 on_event() {   # $1 = dir, $2 = name
