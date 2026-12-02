@@ -1,0 +1,5 @@
+# Apps that scan /sys/fs/cgroup/apps for UIDs with no visible package.
+# One package name per line. Lines starting with # are ignored.
+# The live copy is /data/adb/cgroupuidhide/targets.txt; edit that one.
+net.one97.paytm
+in.org.npci.upiapp
